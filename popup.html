@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Instagram Video Player Pro</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="logo-dot"></div>
+      <div>
+        <h1>IG Video Player Pro</h1>
+        <p class="subtitle">Edge için gelişmiş Instagram oynatıcı</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <label class="row toggle-row">
+        <span>Eklenti Aktif</span>
+        <input type="checkbox" id="enabled" />
+        <span class="switch"></span>
+      </label>
+
+      <label class="row toggle-row">
+        <span>Ses Seviyesini Hatırla</span>
+        <input type="checkbox" id="rememberVolume" />
+        <span class="switch"></span>
+      </label>
+
+      <label class="row toggle-row">
+        <span>Kontrolleri Otomatik Gizle</span>
+        <input type="checkbox" id="autoHide" />
+        <span class="switch"></span>
+      </label>
+
+      <div class="row select-row">
+        <label for="skipSeconds">İleri / Geri Sarma</label>
+        <select id="skipSeconds">
+          <option value="3">3 saniye</option>
+          <option value="5">5 saniye</option>
+          <option value="10">10 saniye</option>
+          <option value="15">15 saniye</option>
+        </select>
+      </div>
+
+      <div class="row select-row">
+        <label for="defaultSpeed">Varsayılan Hız</label>
+        <select id="defaultSpeed">
+          <option value="0.5">0.5x</option>
+          <option value="0.75">0.75x</option>
+          <option value="1">1x (Normal)</option>
+          <option value="1.25">1.25x</option>
+          <option value="1.5">1.5x</option>
+          <option value="2">2x</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="card shortcuts">
+      <h2>Klavye Kısayolları</h2>
+      <div class="shortcut-grid">
+        <span><kbd>Boşluk</kbd> / <kbd>K</kbd></span><span>Oynat / Duraklat</span>
+        <span><kbd>←</kbd> / <kbd>→</kbd></span><span>Geri / İleri Sar</span>
+        <span><kbd>↑</kbd> / <kbd>↓</kbd></span><span>Ses Artır / Azalt</span>
+        <span><kbd>M</kbd></span><span>Sesi Kapat / Aç</span>
+        <span><kbd>&lt;</kbd> / <kbd>&gt;</kbd></span><span>Hızı Değiştir</span>
+        <span><kbd>P</kbd> / <kbd>F</kbd></span><span>PiP / Tam Ekran</span>
+        <span><kbd>D</kbd></span><span>Videoyu İndir</span>
+      </div>
+    </section>
+
+    <div id="status" class="status" aria-live="polite"></div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

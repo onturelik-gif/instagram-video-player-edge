@@ -1,0 +1,352 @@
+/* Instagram Video Player Pro - Fixed Portal Overlay Styles */
+
+#igvp-portal-root {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  pointer-events: none;
+}
+
+.igvp-bar {
+  position: fixed;
+  transform: translateY(-100%);
+  z-index: 2147483647;
+  box-sizing: border-box;
+  display: none;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 10px 6px;
+  border-radius: 12px;
+  background: rgba(14, 14, 18, 0.84);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  color: #ffffff;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 12px;
+  line-height: 1;
+  user-select: none;
+  pointer-events: auto !important;
+  opacity: 1;
+  transition: opacity 0.2s ease;
+}
+
+.igvp-bar.igvp-faded {
+  opacity: 0;
+  pointer-events: none !important;
+}
+
+/* Top Row (Seek bar + mini expand button) */
+.igvp-top-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+/* Progress / Seek Bar */
+.igvp-progress-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.igvp-expand-btn {
+  display: none !important;
+  width: 22px;
+  height: 20px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.igvp-expand-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Collapsed (Mini) Mode: only seek bar + small up button at the bottom */
+.igvp-bar.igvp-collapsed {
+  padding: 4px 8px;
+  gap: 0;
+  border-radius: 999px;
+  background: rgba(14, 14, 18, 0.72);
+}
+
+.igvp-bar.igvp-collapsed .igvp-controls-row {
+  display: none;
+}
+
+.igvp-bar.igvp-collapsed .igvp-expand-btn {
+  display: inline-flex !important;
+}
+
+.igvp-progress-bg {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.25);
+  transition: height 0.12s ease;
+}
+
+.igvp-progress-wrap:hover .igvp-progress-bg {
+  height: 6px;
+}
+
+.igvp-progress-buffered {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.35);
+  pointer-events: none;
+}
+
+.igvp-progress-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f09433 0%, #dc2743 50%, #bc1888 100%);
+  pointer-events: none;
+}
+
+.igvp-progress-thumb {
+  position: absolute;
+  top: 50%;
+  left: 0%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
+  transform: translate(-50%, -50%) scale(0);
+  transition: transform 0.12s ease;
+  pointer-events: none;
+}
+
+.igvp-progress-wrap:hover .igvp-progress-thumb {
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.igvp-time-tooltip {
+  position: absolute;
+  bottom: 18px;
+  left: 0%;
+  transform: translateX(-50%);
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.88);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.igvp-progress-wrap:hover .igvp-time-tooltip {
+  opacity: 1;
+}
+
+/* Controls Row */
+.igvp-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.igvp-left,
+.igvp-right {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.igvp-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+  flex-shrink: 0;
+}
+
+.igvp-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.igvp-btn:active {
+  transform: scale(0.92);
+}
+
+.igvp-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.igvp-btn svg {
+  width: 17px;
+  height: 17px;
+  display: block;
+}
+
+.igvp-speed-btn {
+  width: auto;
+  min-width: 32px;
+  padding: 0 5px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+
+.igvp-download-btn {
+  background: linear-gradient(135deg, rgba(240, 148, 51, 0.3), rgba(220, 39, 67, 0.42));
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.igvp-download-btn:hover {
+  background: linear-gradient(135deg, #f09433, #dc2743, #bc1888);
+}
+
+/* Volume Control */
+.igvp-volume-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.igvp-volume-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 56px;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    #ffffff 0%,
+    #ffffff var(--vol-pct, 80%),
+    rgba(255, 255, 255, 0.28) var(--vol-pct, 80%),
+    rgba(255, 255, 255, 0.28) 100%
+  );
+  outline: none;
+  cursor: pointer;
+  margin: 0;
+}
+
+.igvp-volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+
+.igvp-time {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.92);
+  margin-left: 4px;
+  white-space: nowrap;
+}
+
+/* Compact layout for narrower Reels / Stories cards */
+.igvp-bar.igvp-compact .igvp-volume-slider {
+  width: 38px;
+}
+
+.igvp-bar.igvp-compact .igvp-time {
+  display: none;
+}
+
+/* Center HUD Toast */
+.igvp-hud {
+  position: fixed;
+  transform: translate(-50%, -50%) scale(0.92);
+  z-index: 2147483647;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(14, 14, 18, 0.85);
+  backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  white-space: nowrap;
+}
+
+.igvp-hud.igvp-hud-visible {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.igvp-spin {
+  animation: igvp-rotate 0.8s linear infinite;
+}
+
+@keyframes igvp-rotate {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* Preserve original aspect ratio (e.g. 9:16 Reels) in fullscreen without zooming/cropping */
+.igvp-fs-active,
+.igvp-fs-active:fullscreen {
+  background: #000000 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: 100vw !important;
+  max-height: 100vh !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+.igvp-fs-active > *:not(video):not(#igvp-portal-root) {
+  display: none !important;
+}
+
+video.igvp-fs-video,
+.igvp-fs-active video {
+  position: static !important;
+  inset: auto !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100vw !important;
+  max-height: 100vh !important;
+  object-fit: contain !important;
+  transform: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
