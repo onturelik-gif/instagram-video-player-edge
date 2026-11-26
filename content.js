@@ -171,11 +171,17 @@
   }
 
   function isGridThumbnailVideo(video) {
+    const inDialog = Boolean(video.closest('[role="dialog"]'));
+    const path = window.location.pathname;
     // Explore grid (unless opened inside a modal dialog)
-    if (window.location.pathname.startsWith('/explore') && !video.closest('[role="dialog"]')) {
+    if (path.startsWith('/explore') && !inDialog) {
       return true;
     }
-    // Any video wrapped inside an <a> link (Explore, Profile, Reels tab, Search grid cards)
+    // Home feed (/), feed <article> posts, Reels (/reels/), and opened modals always show the player
+    if (path === '/' || path.startsWith('/reels') || path.startsWith('/direct') || video.closest('article') || inDialog) {
+      return false;
+    }
+    // Profile / Saved / Search grid cards are wrapped in <a href>
     if (video.closest('a[href]')) {
       return true;
     }
@@ -627,11 +633,11 @@
 
       if (clipX || clipY) {
         const pr = parent.getBoundingClientRect();
-        if (clipX) {
+        if (clipX && pr.width > 0) {
           left = Math.max(left, pr.left);
           right = Math.min(right, pr.right);
         }
-        if (clipY) {
+        if (clipY && pr.height > 0) {
           top = Math.max(top, pr.top);
           bottom = Math.min(bottom, pr.bottom);
         }
@@ -655,10 +661,12 @@
     if (settings.enabled && players.size > 0) {
       ensurePortalMounted();
 
-      // If a modal dialog with a video is open, only show players inside the topmost dialog
-      const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter((d) =>
-        d.querySelector('video')
-      );
+      // If a visible modal dialog with a video is open, only show players inside the topmost dialog
+      const dialogs = Array.from(document.querySelectorAll('[role="dialog"]')).filter((d) => {
+        if (!d.querySelector('video')) return false;
+        const dr = d.getBoundingClientRect();
+        return dr.width > 100 && dr.height > 100;
+      });
       const topDialog = dialogs.length > 0 ? dialogs[dialogs.length - 1] : null;
 
       const vw = window.innerWidth;
