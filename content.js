@@ -283,10 +283,36 @@
       rewindBtn,
       forwardBtn,
       isSeeking: false,
-      isDownloading: false
+      isDownloading: false,
+      attachedAt: Date.now(),
+      applyingAudio: false
     };
 
     players.set(video, data);
+
+    function applySavedAudio() {
+      if (!settings.rememberVolume) return;
+      const targetVol = Math.max(0, Math.min(1, Number(settings.savedVolume ?? 0.8)));
+      const targetMuted = Boolean(settings.savedMuted);
+      const canUnmute = !navigator.userActivation || navigator.userActivation.hasBeenActive;
+
+      data.applyingAudio = true;
+      try {
+        if (Math.abs(video.volume - targetVol) > 0.01) {
+          video.volume = targetVol;
+        }
+        if (targetMuted) {
+          if (!video.muted) video.muted = true;
+        } else if (canUnmute && video.muted) {
+          video.muted = false;
+        }
+      } finally {
+        setTimeout(() => {
+          data.applyingAudio = false;
+        }, 0);
+      }
+      updateVolumeState();
+    }
 
     function updatePlayState() {
       playBtn.innerHTML = video.paused ? ICONS.play : ICONS.pause;
@@ -359,15 +385,19 @@
     muteBtn.addEventListener('click', (e) => {
       e.preventDefault();
       activeVideo = video;
+      data.applyingAudio = true;
       if (video.muted || video.volume === 0) {
+        const vol = video.volume === 0 ? (settings.savedVolume > 0 ? settings.savedVolume : 0.7) : video.volume;
+        saveVolumeState(vol, false);
+        video.volume = vol;
         video.muted = false;
-        if (video.volume === 0) video.volume = settings.savedVolume > 0 ? settings.savedVolume : 0.7;
-        showHud(data, `🔊 ${Math.round(video.volume * 100)}%`);
+        showHud(data, `🔊 ${Math.round(vol * 100)}%`);
       } else {
+        saveVolumeState(video.volume, true);
         video.muted = true;
         showHud(data, '🔇 Sessiz');
       }
-      saveVolumeState(video.volume, video.muted);
+      setTimeout(() => { data.applyingAudio = false; }, 0);
       updateVolumeState();
     });
 
@@ -375,11 +405,14 @@
     volumeSlider.addEventListener('input', () => {
       activeVideo = video;
       const val = parseFloat(volumeSlider.value);
+      const isMuted = val === 0;
+      saveVolumeState(val, isMuted);
+      data.applyingAudio = true;
       video.volume = val;
-      video.muted = val === 0;
-      saveVolumeState(val, video.muted);
+      video.muted = isMuted;
+      setTimeout(() => { data.applyingAudio = false; }, 0);
       updateVolumeState();
-      showHud(data, val === 0 ? '🔇 Sessiz' : `🔊 ${Math.round(val * 100)}%`);
+      showHud(data, isMuted ? '🔇 Sessiz' : `🔊 ${Math.round(val * 100)}%`);
     });
 
     // Seek bar scrubbing
@@ -509,11 +542,13 @@
     // Sync video events
     video.addEventListener('play', () => {
       activeVideo = video;
-      if (settings.rememberVolume && Math.abs(video.volume - settings.savedVolume) > 0.02) {
-        video.volume = Math.max(0, Math.min(1, settings.savedVolume));
-      }
+      applySavedAudio();
+      setTimeout(applySavedAudio, 120);
       updatePlayState();
-      updateVolumeState();
+    });
+    video.addEventListener('playing', () => {
+      activeVideo = video;
+      applySavedAudio();
     });
     video.addEventListener('pause', updatePlayState);
     video.addEventListener('timeupdate', updateTimeState);
@@ -522,16 +557,29 @@
       if (settings.defaultSpeed && settings.defaultSpeed !== 1) {
         video.playbackRate = settings.defaultSpeed;
       }
-      if (settings.rememberVolume) {
-        video.volume = Math.max(0, Math.min(1, settings.savedVolume));
-      }
+      applySavedAudio();
+      setTimeout(applySavedAudio, 150);
       updateTimeState();
-      updateVolumeState();
       updateSpeedState();
     });
-    video.addEventListener('volumechange', updateVolumeState);
+    video.addEventListener('loadeddata', applySavedAudio);
+    video.addEventListener('volumechange', () => {
+      if (!data.applyingAudio && settings.rememberVolume) {
+        // If user toggled Instagram's own mute button while video is actively playing, remember it
+        const age = Date.now() - data.attachedAt;
+        if (age > 600 && !video.paused) {
+          saveVolumeState(video.volume, video.muted);
+        } else {
+          // Instagram tried to reset volume/mute right after mount — enforce saved preference
+          applySavedAudio();
+          return;
+        }
+      }
+      updateVolumeState();
+    });
     video.addEventListener('ratechange', updateSpeedState);
 
+    applySavedAudio();
     updatePlayState();
     updateVolumeState();
     updateTimeState();
@@ -543,6 +591,63 @@
     data.hud.remove();
     players.delete(video);
     if (activeVideo === video) activeVideo = null;
+  }
+
+  function getClippedVisibleRect(video, vw, vh) {
+    const rect = video.getBoundingClientRect();
+    if (rect.width < 150 || rect.height < 120) return null;
+
+    let left = Math.max(0, rect.left);
+    let right = Math.min(vw, rect.right);
+    let top = Math.max(0, rect.top);
+    let bottom = Math.min(vh, rect.bottom);
+
+    // Walk all ancestors up to fullscreenElement / body (Instagram modals can be 20+ divs deep)
+    let parent = video.parentElement;
+    const stopEl = document.fullscreenElement || document.body;
+    while (parent && parent !== stopEl && parent !== document.documentElement) {
+      const ps = window.getComputedStyle(parent);
+      if (ps.display === 'none' || ps.visibility === 'hidden' || ps.opacity === '0') {
+        return null;
+      }
+      const hasContainPaint =
+        ps.contain && (ps.contain.includes('paint') || ps.contain.includes('strict') || ps.contain.includes('content'));
+      const clipX =
+        hasContainPaint ||
+        ps.overflowX === 'hidden' ||
+        ps.overflowX === 'clip' ||
+        ps.overflowX === 'scroll' ||
+        ps.overflowX === 'auto';
+      const clipY =
+        hasContainPaint ||
+        ps.overflowY === 'hidden' ||
+        ps.overflowY === 'clip' ||
+        ps.overflowY === 'scroll' ||
+        ps.overflowY === 'auto';
+
+      if (clipX || clipY) {
+        const pr = parent.getBoundingClientRect();
+        if (clipX) {
+          left = Math.max(left, pr.left);
+          right = Math.min(right, pr.right);
+        }
+        if (clipY) {
+          top = Math.max(top, pr.top);
+          bottom = Math.min(bottom, pr.bottom);
+        }
+      }
+      if (right - left <= 0 || bottom - top <= 0) return null;
+      parent = parent.parentElement;
+    }
+
+    const visW = right - left;
+    const visH = bottom - top;
+    // Hide if the video is mostly slid out / clipped by a carousel or viewport
+    if (visW < Math.min(200, rect.width * 0.6) || visH < Math.min(100, rect.height * 0.4)) {
+      return null;
+    }
+
+    return { left, right, top, bottom, width: visW, height: visH };
   }
 
   // Position all active player overlays smoothly via rAF
@@ -575,35 +680,32 @@
           continue;
         }
 
-        const rect = video.getBoundingClientRect();
-        const isVisible =
-          rect.width >= 150 &&
-          rect.height >= 120 &&
-          rect.bottom > 56 &&
-          rect.top < vh - 20 &&
-          rect.right > 40 &&
-          rect.left < vw - 40;
-
-        if (!isVisible) {
-          data.bar.style.display = 'none';
-          continue;
-        }
-
         const style = window.getComputedStyle(video);
         if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
           data.bar.style.display = 'none';
           continue;
         }
 
-        // Compute bar frame clamped to viewport & video bounds
-        const pad = 8;
+        const rect = getClippedVisibleRect(video, vw, vh);
+        if (!rect) {
+          data.bar.style.display = 'none';
+          continue;
+        }
+
+        // Compute bar frame clamped to clipped visible video bounds
         const isFs = Boolean(document.fullscreenElement);
-        const maxBarW = isFs ? Math.min(720, vw - 32) : vw - 16;
-        const barWidth = Math.max(200, Math.min(isFs ? maxBarW : rect.width - pad * 2, maxBarW));
+        const isCollapsed = Boolean(settings.collapsed);
+        const pad = isCollapsed && !isFs ? 0 : 8;
+        const maxBarW = isFs ? Math.min(720, vw - 32) : rect.width - pad * 2;
+        const barWidth = Math.max(160, Math.min(maxBarW, vw - pad * 2));
         const barLeft = isFs
           ? (vw - barWidth) / 2
-          : Math.max(8, Math.min(rect.left + (rect.width - barWidth) / 2, vw - barWidth - 8));
-        const barBottomY = isFs ? vh - 18 : Math.min(rect.bottom - pad, vh - 8);
+          : isCollapsed
+            ? Math.max(0, Math.min(rect.left, vw - barWidth))
+            : Math.max(8, Math.min(rect.left + (rect.width - barWidth) / 2, vw - barWidth - 8));
+        const barBottomY = isFs
+          ? isCollapsed ? vh : vh - 18
+          : Math.min(rect.bottom - pad, vh - pad);
 
         data.bar.style.display = 'flex';
         data.bar.style.left = `${Math.round(barLeft)}px`;
@@ -751,26 +853,39 @@
         }
         break;
       case 'm':
-      case 'M':
+      case 'M': {
         e.preventDefault();
-        video.muted = !video.muted;
-        saveVolumeState(video.volume, video.muted);
-        showHud(data, video.muted ? '🔇 Sessiz' : `🔊 ${Math.round(video.volume * 100)}%`);
+        const nextMuted = !video.muted;
+        saveVolumeState(video.volume, nextMuted);
+        data.applyingAudio = true;
+        video.muted = nextMuted;
+        setTimeout(() => { data.applyingAudio = false; }, 0);
+        showHud(data, nextMuted ? '🔇 Sessiz' : `🔊 ${Math.round(video.volume * 100)}%`);
         break;
-      case 'ArrowUp':
+      }
+      case 'ArrowUp': {
         e.preventDefault();
+        const nextVol = Math.min(1, Number((video.volume + 0.1).toFixed(2)));
+        saveVolumeState(nextVol, false);
+        data.applyingAudio = true;
         video.muted = false;
-        video.volume = Math.min(1, Number((video.volume + 0.1).toFixed(2)));
-        saveVolumeState(video.volume, false);
-        showHud(data, `🔊 ${Math.round(video.volume * 100)}%`);
+        video.volume = nextVol;
+        setTimeout(() => { data.applyingAudio = false; }, 0);
+        showHud(data, `🔊 ${Math.round(nextVol * 100)}%`);
         break;
-      case 'ArrowDown':
+      }
+      case 'ArrowDown': {
         e.preventDefault();
-        video.volume = Math.max(0, Number((video.volume - 0.1).toFixed(2)));
-        video.muted = video.volume === 0;
-        saveVolumeState(video.volume, video.muted);
-        showHud(data, video.muted ? '🔇 Sessiz' : `🔊 ${Math.round(video.volume * 100)}%`);
+        const nextVol = Math.max(0, Number((video.volume - 0.1).toFixed(2)));
+        const nextMuted = nextVol === 0;
+        saveVolumeState(nextVol, nextMuted);
+        data.applyingAudio = true;
+        video.volume = nextVol;
+        video.muted = nextMuted;
+        setTimeout(() => { data.applyingAudio = false; }, 0);
+        showHud(data, nextMuted ? '🔇 Sessiz' : `🔊 ${Math.round(nextVol * 100)}%`);
         break;
+      }
       case '>':
       case '.': {
         e.preventDefault();

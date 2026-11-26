@@ -69,12 +69,42 @@
   height: 15px;
 }
 
-/* Collapsed (Mini) Mode: only seek bar + small up button at the bottom */
+/* Collapsed (Mini) Mode: flush to video bottom, transparent background, small expand button at bottom-right */
 .igvp-bar.igvp-collapsed {
-  padding: 4px 8px;
+  padding: 0;
   gap: 0;
-  border-radius: 999px;
-  background: rgba(14, 14, 18, 0.72);
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.igvp-bar.igvp-collapsed .igvp-top-row {
+  position: relative;
+  align-items: flex-end;
+  gap: 0;
+}
+
+.igvp-bar.igvp-collapsed .igvp-progress-wrap {
+  height: 12px;
+  align-items: flex-end;
+}
+
+.igvp-bar.igvp-collapsed .igvp-progress-bg {
+  height: 3px;
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.igvp-bar.igvp-collapsed .igvp-progress-wrap:hover .igvp-progress-bg {
+  height: 5px;
+}
+
+.igvp-bar.igvp-collapsed .igvp-progress-fill,
+.igvp-bar.igvp-collapsed .igvp-progress-buffered {
+  border-radius: 0;
 }
 
 .igvp-bar.igvp-collapsed .igvp-controls-row {
@@ -83,6 +113,20 @@
 
 .igvp-bar.igvp-collapsed .igvp-expand-btn {
   display: inline-flex !important;
+  position: absolute;
+  left: 6px;
+  bottom: 8px;
+  width: 24px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(14, 14, 18, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.igvp-bar.igvp-collapsed .igvp-expand-btn:hover {
+  background: rgba(14, 14, 18, 0.85);
 }
 
 .igvp-progress-bg {
