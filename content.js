@@ -291,18 +291,39 @@
       isSeeking: false,
       isDownloading: false,
       attachedAt: Date.now(),
-      applyingAudio: false
+      applyingAudio: false,
+      userPaused: false
     };
 
     players.set(video, data);
 
-    function applySavedAudio() {
+    function applySavedVolumeOnly() {
       if (!settings.rememberVolume) return;
       const targetVol = Math.max(0, Math.min(1, Number(settings.savedVolume ?? 0.8)));
+      data.applyingAudio = true;
+      try {
+        if (Math.abs(video.volume - targetVol) > 0.01) {
+          video.volume = targetVol;
+        }
+        if (settings.savedMuted && !video.muted) {
+          video.muted = true;
+        }
+      } finally {
+        setTimeout(() => {
+          data.applyingAudio = false;
+        }, 0);
+      }
+      updateVolumeState();
+    }
+
+    function applySavedAudioOnPlay() {
+      if (!settings.rememberVolume || video.paused) return;
+      const targetVol = Math.max(0, Math.min(1, Number(settings.savedVolume ?? 0.8)));
       const targetMuted = Boolean(settings.savedMuted);
-      const canUnmute = !navigator.userActivation || navigator.userActivation.hasBeenActive;
+      const canUnmute = Boolean(navigator.userActivation && navigator.userActivation.hasBeenActive);
 
       data.applyingAudio = true;
+      let didUnmute = false;
       try {
         if (Math.abs(video.volume - targetVol) > 0.01) {
           video.volume = targetVol;
@@ -311,6 +332,7 @@
           if (!video.muted) video.muted = true;
         } else if (canUnmute && video.muted) {
           video.muted = false;
+          didUnmute = true;
         }
       } finally {
         setTimeout(() => {
@@ -318,6 +340,20 @@
         }, 0);
       }
       updateVolumeState();
+
+      // Safety net: if Edge's autoplay policy pauses the video right after unmuting,
+      // re-mute and resume so the video never gets stuck unplayed.
+      if (didUnmute) {
+        setTimeout(() => {
+          if (video.paused && !data.userPaused && document.contains(video)) {
+            data.applyingAudio = true;
+            video.muted = true;
+            setTimeout(() => { data.applyingAudio = false; }, 0);
+            video.play().catch(() => {});
+            updateVolumeState();
+          }
+        }, 100);
+      }
     }
 
     function updatePlayState() {
@@ -366,9 +402,11 @@
       e.preventDefault();
       activeVideo = video;
       if (video.paused) {
+        data.userPaused = false;
         video.play().catch(() => {});
         showHud(data, '▶ Oynatılıyor');
       } else {
+        data.userPaused = true;
         video.pause();
         showHud(data, '⏸ Duraklatıldı');
       }
@@ -548,13 +586,16 @@
     // Sync video events
     video.addEventListener('play', () => {
       activeVideo = video;
-      applySavedAudio();
-      setTimeout(applySavedAudio, 120);
+      data.userPaused = false;
+      applySavedVolumeOnly();
       updatePlayState();
     });
     video.addEventListener('playing', () => {
       activeVideo = video;
-      applySavedAudio();
+      data.userPaused = false;
+      applySavedAudioOnPlay();
+      setTimeout(applySavedAudioOnPlay, 150);
+      updatePlayState();
     });
     video.addEventListener('pause', updatePlayState);
     video.addEventListener('timeupdate', updateTimeState);
@@ -563,21 +604,20 @@
       if (settings.defaultSpeed && settings.defaultSpeed !== 1) {
         video.playbackRate = settings.defaultSpeed;
       }
-      applySavedAudio();
-      setTimeout(applySavedAudio, 150);
+      applySavedVolumeOnly();
       updateTimeState();
       updateSpeedState();
     });
-    video.addEventListener('loadeddata', applySavedAudio);
+    video.addEventListener('loadeddata', applySavedVolumeOnly);
     video.addEventListener('volumechange', () => {
-      if (!data.applyingAudio && settings.rememberVolume) {
-        // If user toggled Instagram's own mute button while video is actively playing, remember it
+      if (!data.applyingAudio && settings.rememberVolume && !video.paused) {
         const age = Date.now() - data.attachedAt;
-        if (age > 600 && !video.paused) {
+        if (age > 700) {
+          // User toggled Instagram's own mute button while video is actively playing
           saveVolumeState(video.volume, video.muted);
         } else {
-          // Instagram tried to reset volume/mute right after mount — enforce saved preference
-          applySavedAudio();
+          // Instagram tried to reset volume/mute right after playback started
+          applySavedAudioOnPlay();
           return;
         }
       }
@@ -585,7 +625,7 @@
     });
     video.addEventListener('ratechange', updateSpeedState);
 
-    applySavedAudio();
+    applySavedVolumeOnly();
     updatePlayState();
     updateVolumeState();
     updateTimeState();
@@ -853,9 +893,11 @@
       case 'K':
         e.preventDefault();
         if (video.paused) {
+          data.userPaused = false;
           video.play().catch(() => {});
           showHud(data, '▶ Oynatılıyor');
         } else {
+          data.userPaused = true;
           video.pause();
           showHud(data, '⏸ Duraklatıldı');
         }
