@@ -177,8 +177,15 @@
     if (path.startsWith('/explore') && !inDialog) {
       return true;
     }
-    // Home feed (/), feed <article> posts, Reels (/reels/), and opened modals always show the player
-    if (path === '/' || path.startsWith('/reels') || path.startsWith('/direct') || video.closest('article') || inDialog) {
+    // Home feed (/), feed <article> posts, Reels (/reels/ or /reel/), /p/, /tv/, and opened modals always show the player
+    if (
+      path === '/' ||
+      path.startsWith('/reels') ||
+      path.startsWith('/direct') ||
+      /\/(?:reel|p|tv)\//.test(path) ||
+      video.closest('article') ||
+      inDialog
+    ) {
       return false;
     }
     // Profile / Saved / Search grid cards are wrapped in <a href>
@@ -683,6 +690,9 @@
         }
       }
       if (right - left <= 0 || bottom - top <= 0) return null;
+      if (ps.position === 'fixed' || parent.getAttribute('role') === 'dialog') {
+        break;
+      }
       parent = parent.parentElement;
     }
 
