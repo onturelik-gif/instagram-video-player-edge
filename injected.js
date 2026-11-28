@@ -10,6 +10,7 @@
   const mediaByCode = new Map();
   const mediaById = new Map();
   const mediaByThumbKey = new Map();
+  const mediaByUser = new Map();
   const recentVideos = [];
   const MAX_RECENT = 80;
 
@@ -38,14 +39,26 @@
 
     const directFields = [
       'playable_url_quality_hd',
+      'hdSrc',
       'playable_url',
+      'sdSrc',
       'video_url',
+      'progressive_url',
+      'fallback_url',
       'download_url'
     ];
     for (const field of directFields) {
       if (typeof obj[field] === 'string' && obj[field].startsWith('http')) {
         return obj[field];
       }
+    }
+
+    if (
+      typeof obj.url === 'string' &&
+      obj.url.startsWith('http') &&
+      (obj.url.includes('.mp4') || (typeof obj.mime_type === 'string' && obj.mime_type.includes('video')))
+    ) {
+      return obj.url;
     }
 
     return null;
@@ -56,12 +69,23 @@
     if (!videoUrl) return;
 
     const code = item.code || item.shortcode || null;
-    const id = item.pk || item.id || null;
+    const pk = item.pk ? String(item.pk) : null;
+    const id = item.id ? String(item.id) : null;
+    const bareId = id ? id.split('_')[0] : null;
     const username = item.user?.username || item.owner?.username || null;
-    const entry = { url: videoUrl, code, id: id ? String(id) : null, username, ts: Date.now() };
+    const entry = { url: videoUrl, code, id: pk || bareId || id, username, ts: Date.now() };
 
     if (code) mediaByCode.set(String(code), entry);
-    if (id) mediaById.set(String(id), entry);
+    if (pk) mediaById.set(pk, entry);
+    if (id) mediaById.set(id, entry);
+    if (bareId) mediaById.set(bareId, entry);
+
+    if (username) {
+      const list = mediaByUser.get(username) || [];
+      list.unshift(entry);
+      if (list.length > 30) list.pop();
+      mediaByUser.set(username, list);
+    }
 
     // Index by thumbnail candidates
     const candidates = item.image_versions2?.candidates;
@@ -85,7 +109,7 @@
   }
 
   function deepScan(node, depth = 0, seen = new WeakSet()) {
-    if (!node || typeof node !== 'object' || depth > 14) return;
+    if (!node || typeof node !== 'object' || depth > 22) return;
     if (seen.has(node)) return;
     seen.add(node);
 
@@ -100,7 +124,9 @@
       node.video_versions ||
       node.video_url ||
       node.playable_url ||
-      node.playable_url_quality_hd
+      node.playable_url_quality_hd ||
+      node.hdSrc ||
+      node.sdSrc
     ) {
       recordMedia(node);
     }
@@ -119,17 +145,31 @@
     if (
       !text.includes('video_versions') &&
       !text.includes('video_url') &&
-      !text.includes('playable_url')
+      !text.includes('playable_url') &&
+      !text.includes('hdSrc') &&
+      !text.includes('sdSrc')
     ) {
       return;
     }
+    // Instagram sometimes prefixes JSON with "for (;;);"
+    const cleaned = text.startsWith('for (;;);') ? text.slice(9) : text;
     try {
-      // Instagram sometimes prefixes JSON with "for (;;);"
-      const cleaned = text.startsWith('for (;;);') ? text.slice(9) : text;
       const json = JSON.parse(cleaned);
       deepScan(json);
+      return;
     } catch {
-      // Ignore non-JSON or malformed chunks
+      // Handle streaming newline-delimited JSON (NDJSON) GraphQL responses
+    }
+    const lines = cleaned.split('\n');
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line || (line[0] !== '{' && line[0] !== '[')) continue;
+      try {
+        const json = JSON.parse(line);
+        deepScan(json);
+      } catch {
+        // Ignore malformed chunks
+      }
     }
   }
 
@@ -307,55 +347,134 @@
     return null;
   }
 
-  function findPosterThumbKey(videoEl) {
-    if (videoEl.poster) {
-      const k = extractThumbKey(videoEl.poster);
-      if (k) return k;
+  function findStoryInfo() {
+    const path = window.location.pathname;
+    const isStory = path.startsWith('/stories/');
+    const hlMatch = path.match(/^\/stories\/highlights\/(\d+)/);
+    if (hlMatch) {
+      return { isStory: true, username: null, storyId: null, highlightId: hlMatch[1] };
     }
-    const parent = videoEl.parentElement?.parentElement || videoEl.parentElement;
-    if (parent) {
-      const img = parent.querySelector('img[src]');
-      if (img?.src) {
-        return extractThumbKey(img.src);
+    const storyMatch = path.match(/^\/stories\/([^/]+)\/(\d+)/);
+    if (storyMatch) {
+      return { isStory: true, username: storyMatch[1], storyId: storyMatch[2], highlightId: null };
+    }
+    const userOnlyMatch = path.match(/^\/stories\/([^/]+)/);
+    if (userOnlyMatch) {
+      return { isStory: true, username: userOnlyMatch[1], storyId: null, highlightId: null };
+    }
+    return { isStory, username: null, storyId: null, highlightId: null };
+  }
+
+  function findPosterThumbKeys(videoEl) {
+    const keys = [];
+    const seen = new Set();
+    const addUrl = (u) => {
+      const k = extractThumbKey(u);
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        keys.push(k);
       }
+    };
+
+    if (videoEl.poster) addUrl(videoEl.poster);
+
+    let container = videoEl.parentElement;
+    for (let i = 0; i < 5 && container; i++) {
+      const imgs = container.querySelectorAll('img[src]');
+      for (const img of imgs) {
+        const w = img.getBoundingClientRect().width;
+        if (w > 0 && w < 80) continue; // skip tiny profile avatars
+        addUrl(img.src);
+      }
+      container = container.parentElement;
     }
-    return null;
+    return keys;
   }
 
   async function resolveVideoUrl(videoEl) {
+    const storyInfo = findStoryInfo();
+
     // 1. Direct non-blob HTTP(S) URL
     const directSrc = videoEl.currentSrc || videoEl.src;
     if (directSrc && (directSrc.startsWith('https://') || directSrc.startsWith('http://'))) {
       const code = findShortcodeNearVideo(videoEl);
-      return { url: directSrc, code, username: null };
+      return {
+        url: directSrc,
+        code: code || storyInfo.storyId || null,
+        username: storyInfo.username || null
+      };
     }
 
     // 2. Check <source> child elements
     const sourceEl = videoEl.querySelector('source[src^="http"]');
     if (sourceEl?.src) {
-      return { url: sourceEl.src, code: findShortcodeNearVideo(videoEl), username: null };
+      return {
+        url: sourceEl.src,
+        code: findShortcodeNearVideo(videoEl) || storyInfo.storyId || null,
+        username: storyInfo.username || null
+      };
     }
 
     // 3. Walk React Fiber tree around the <video>
     const fromFiber = resolveFromReactFiber(videoEl);
-    if (fromFiber?.url) return fromFiber;
+    if (fromFiber?.url) {
+      if (!fromFiber.username && storyInfo.username) fromFiber.username = storyInfo.username;
+      if (!fromFiber.code && storyInfo.storyId) fromFiber.code = storyInfo.storyId;
+      return fromFiber;
+    }
 
     // 4. Scan embedded JSON scripts in DOM
     scanPageScripts();
 
-    // 5. Lookup by shortcode
+    // 5. Lookup by Story ID
+    if (storyInfo.storyId && mediaById.has(storyInfo.storyId)) {
+      const hit = { ...mediaById.get(storyInfo.storyId) };
+      if (!hit.username && storyInfo.username) hit.username = storyInfo.username;
+      if (!hit.code) hit.code = storyInfo.storyId;
+      return hit;
+    }
+
+    // 6. Lookup by shortcode
     const shortcode = findShortcodeNearVideo(videoEl);
     if (shortcode && mediaByCode.has(shortcode)) {
       return mediaByCode.get(shortcode);
     }
 
-    // 6. Lookup by poster/thumbnail key
-    const thumbKey = findPosterThumbKey(videoEl);
-    if (thumbKey && mediaByThumbKey.has(thumbKey)) {
-      return mediaByThumbKey.get(thumbKey);
+    // 7. Lookup by poster/thumbnail keys
+    const thumbKeys = findPosterThumbKeys(videoEl);
+    for (const tk of thumbKeys) {
+      if (mediaByThumbKey.has(tk)) {
+        const hit = { ...mediaByThumbKey.get(tk) };
+        if (!hit.username && storyInfo.username) hit.username = storyInfo.username;
+        if (!hit.code && storyInfo.storyId) hit.code = storyInfo.storyId;
+        return hit;
+      }
     }
 
-    // 7. Fetch shortcode JSON endpoint directly if we have a shortcode
+    // 8. Stories API fallback using story media pk
+    if (storyInfo.storyId) {
+      try {
+        const res = await origFetch(`https://www.instagram.com/api/v1/media/${storyInfo.storyId}/info/`, {
+          credentials: 'include',
+          headers: {
+            'x-ig-app-id': '936619743392459',
+            'x-requested-with': 'XMLHttpRequest'
+          }
+        });
+        if (res.ok) {
+          const text = await res.text();
+          tryParseAndScan(text);
+          if (mediaById.has(storyInfo.storyId)) {
+            const hit = { ...mediaById.get(storyInfo.storyId) };
+            if (!hit.username && storyInfo.username) hit.username = storyInfo.username;
+            if (!hit.code) hit.code = storyInfo.storyId;
+            return hit;
+          }
+        }
+      } catch {}
+    }
+
+    // 9. Fetch shortcode JSON endpoint directly if we have a shortcode
     if (shortcode) {
       try {
         const res = await origFetch(`https://www.instagram.com/p/${shortcode}/?__a=1&__d=dis`, {
@@ -371,10 +490,30 @@
       } catch {}
     }
 
-    // 8. Fallback: most recent video if on a single reel/post page
+    // 10. Fallback for single post/reel or active Story
     if (shortcode && recentVideos.length > 0) {
       const match = recentVideos.find((v) => v.code === shortcode);
       if (match) return match;
+    }
+
+    if (storyInfo.isStory) {
+      if (storyInfo.username && mediaByUser.has(storyInfo.username)) {
+        const userEntry = mediaByUser.get(storyInfo.username)[0];
+        if (userEntry) {
+          return {
+            ...userEntry,
+            code: userEntry.code || storyInfo.storyId || 'story',
+            username: storyInfo.username
+          };
+        }
+      }
+      if (recentVideos.length > 0 && Date.now() - recentVideos[0].ts < 120000) {
+        return {
+          ...recentVideos[0],
+          username: recentVideos[0].username || storyInfo.username || null,
+          code: recentVideos[0].code || storyInfo.storyId || 'story'
+        };
+      }
     }
 
     return null;
