@@ -150,6 +150,13 @@
     }
   }
 
+  function saveSpeedState(rate) {
+    settings.defaultSpeed = rate;
+    if (chrome?.storage?.local) {
+      chrome.storage.local.set({ defaultSpeed: rate });
+    }
+  }
+
   if (chrome?.storage?.onChanged) {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
@@ -162,10 +169,13 @@
 
   function applySettingsToAllPlayers() {
     portalRoot.style.display = settings.enabled ? '' : 'none';
-    for (const data of players.values()) {
+    for (const [video, data] of players.entries()) {
       data.rewindBtn.title = `${settings.skipSeconds} sn geri sar (←)`;
       data.forwardBtn.title = `${settings.skipSeconds} sn ileri sar (→)`;
       data.bar.classList.toggle('igvp-collapsed', Boolean(settings.collapsed));
+      if (settings.defaultSpeed && Math.abs(video.playbackRate - settings.defaultSpeed) > 0.01) {
+        video.playbackRate = settings.defaultSpeed;
+      }
     }
     if (settings.enabled) scanVideos();
   }
@@ -298,27 +308,36 @@
       isSeeking: false,
       isDownloading: false,
       attachedAt: Date.now(),
-      applyingAudio: false,
+      applyingAudioUntil: 0,
       userPaused: false
     };
 
     players.set(video, data);
 
+    function markApplyingAudio() {
+      data.applyingAudioUntil = Date.now() + 120;
+    }
+
+    function isApplyingAudio() {
+      return Date.now() < data.applyingAudioUntil;
+    }
+
+    function applySavedSpeed() {
+      if (settings.defaultSpeed && Math.abs(video.playbackRate - settings.defaultSpeed) > 0.01) {
+        video.playbackRate = settings.defaultSpeed;
+      }
+      updateSpeedState();
+    }
+
     function applySavedVolumeOnly() {
       if (!settings.rememberVolume) return;
       const targetVol = Math.max(0, Math.min(1, Number(settings.savedVolume ?? 0.8)));
-      data.applyingAudio = true;
-      try {
-        if (Math.abs(video.volume - targetVol) > 0.01) {
-          video.volume = targetVol;
-        }
-        if (settings.savedMuted && !video.muted) {
-          video.muted = true;
-        }
-      } finally {
-        setTimeout(() => {
-          data.applyingAudio = false;
-        }, 0);
+      markApplyingAudio();
+      if (Math.abs(video.volume - targetVol) > 0.01) {
+        video.volume = targetVol;
+      }
+      if (settings.savedMuted && !video.muted) {
+        video.muted = true;
       }
       updateVolumeState();
     }
@@ -329,22 +348,16 @@
       const targetMuted = Boolean(settings.savedMuted);
       const canUnmute = Boolean(navigator.userActivation && navigator.userActivation.hasBeenActive);
 
-      data.applyingAudio = true;
+      markApplyingAudio();
       let didUnmute = false;
-      try {
-        if (Math.abs(video.volume - targetVol) > 0.01) {
-          video.volume = targetVol;
-        }
-        if (targetMuted) {
-          if (!video.muted) video.muted = true;
-        } else if (canUnmute && video.muted) {
-          video.muted = false;
-          didUnmute = true;
-        }
-      } finally {
-        setTimeout(() => {
-          data.applyingAudio = false;
-        }, 0);
+      if (Math.abs(video.volume - targetVol) > 0.01) {
+        video.volume = targetVol;
+      }
+      if (targetMuted) {
+        if (!video.muted) video.muted = true;
+      } else if (canUnmute && video.muted) {
+        video.muted = false;
+        didUnmute = true;
       }
       updateVolumeState();
 
@@ -353,9 +366,8 @@
       if (didUnmute) {
         setTimeout(() => {
           if (video.paused && !data.userPaused && document.contains(video)) {
-            data.applyingAudio = true;
+            markApplyingAudio();
             video.muted = true;
-            setTimeout(() => { data.applyingAudio = false; }, 0);
             video.play().catch(() => {});
             updateVolumeState();
           }
@@ -436,7 +448,7 @@
     muteBtn.addEventListener('click', (e) => {
       e.preventDefault();
       activeVideo = video;
-      data.applyingAudio = true;
+      markApplyingAudio();
       if (video.muted || video.volume === 0) {
         const vol = video.volume === 0 ? (settings.savedVolume > 0 ? settings.savedVolume : 0.7) : video.volume;
         saveVolumeState(vol, false);
@@ -448,7 +460,6 @@
         video.muted = true;
         showHud(data, '🔇 Sessiz');
       }
-      setTimeout(() => { data.applyingAudio = false; }, 0);
       updateVolumeState();
     });
 
@@ -458,10 +469,9 @@
       const val = parseFloat(volumeSlider.value);
       const isMuted = val === 0;
       saveVolumeState(val, isMuted);
-      data.applyingAudio = true;
+      markApplyingAudio();
       video.volume = val;
       video.muted = isMuted;
-      setTimeout(() => { data.applyingAudio = false; }, 0);
       updateVolumeState();
       showHud(data, isMuted ? '🔇 Sessiz' : `🔊 ${Math.round(val * 100)}%`);
     });
@@ -521,6 +531,7 @@
       const currentIdx = SPEEDS.findIndex((s) => Math.abs(s - video.playbackRate) < 0.05);
       const nextSpeed = SPEEDS[(currentIdx + 1) % SPEEDS.length];
       video.playbackRate = nextSpeed;
+      saveSpeedState(nextSpeed);
       updateSpeedState();
       showHud(data, `⚡ ${nextSpeed}x`);
     });
@@ -594,12 +605,14 @@
     video.addEventListener('play', () => {
       activeVideo = video;
       data.userPaused = false;
+      applySavedSpeed();
       applySavedVolumeOnly();
       updatePlayState();
     });
     video.addEventListener('playing', () => {
       activeVideo = video;
       data.userPaused = false;
+      applySavedSpeed();
       applySavedAudioOnPlay();
       setTimeout(applySavedAudioOnPlay, 150);
       updatePlayState();
@@ -608,35 +621,34 @@
     video.addEventListener('timeupdate', updateTimeState);
     video.addEventListener('progress', updateTimeState);
     video.addEventListener('loadedmetadata', () => {
-      if (settings.defaultSpeed && settings.defaultSpeed !== 1) {
-        video.playbackRate = settings.defaultSpeed;
-      }
+      applySavedSpeed();
       applySavedVolumeOnly();
       updateTimeState();
-      updateSpeedState();
     });
-    video.addEventListener('loadeddata', applySavedVolumeOnly);
+    video.addEventListener('loadeddata', () => {
+      applySavedSpeed();
+      applySavedVolumeOnly();
+    });
     video.addEventListener('volumechange', () => {
-      if (!data.applyingAudio && settings.rememberVolume && !video.paused) {
-        const age = Date.now() - data.attachedAt;
-        if (age > 700) {
-          // User toggled Instagram's own mute button while video is actively playing
-          saveVolumeState(video.volume, video.muted);
+      // Never let Instagram's own programmatic volume/mute changes (e.g. in Reels)
+      // overwrite the user's saved extension audio settings.
+      if (!isApplyingAudio() && settings.rememberVolume) {
+        if (video.paused) {
+          applySavedVolumeOnly();
         } else {
-          // Instagram tried to reset volume/mute right after playback started
           applySavedAudioOnPlay();
-          return;
         }
+        return;
       }
       updateVolumeState();
     });
     video.addEventListener('ratechange', updateSpeedState);
 
+    applySavedSpeed();
     applySavedVolumeOnly();
     updatePlayState();
     updateVolumeState();
     updateTimeState();
-    updateSpeedState();
   }
 
   function detachPlayer(video, data) {
@@ -917,9 +929,8 @@
         e.preventDefault();
         const nextMuted = !video.muted;
         saveVolumeState(video.volume, nextMuted);
-        data.applyingAudio = true;
+        data.applyingAudioUntil = Date.now() + 120;
         video.muted = nextMuted;
-        setTimeout(() => { data.applyingAudio = false; }, 0);
         showHud(data, nextMuted ? '🔇 Sessiz' : `🔊 ${Math.round(video.volume * 100)}%`);
         break;
       }
@@ -927,10 +938,9 @@
         e.preventDefault();
         const nextVol = Math.min(1, Number((video.volume + 0.1).toFixed(2)));
         saveVolumeState(nextVol, false);
-        data.applyingAudio = true;
+        data.applyingAudioUntil = Date.now() + 120;
         video.muted = false;
         video.volume = nextVol;
-        setTimeout(() => { data.applyingAudio = false; }, 0);
         showHud(data, `🔊 ${Math.round(nextVol * 100)}%`);
         break;
       }
@@ -939,10 +949,9 @@
         const nextVol = Math.max(0, Number((video.volume - 0.1).toFixed(2)));
         const nextMuted = nextVol === 0;
         saveVolumeState(nextVol, nextMuted);
-        data.applyingAudio = true;
+        data.applyingAudioUntil = Date.now() + 120;
         video.volume = nextVol;
         video.muted = nextMuted;
-        setTimeout(() => { data.applyingAudio = false; }, 0);
         showHud(data, nextMuted ? '🔇 Sessiz' : `🔊 ${Math.round(nextVol * 100)}%`);
         break;
       }
@@ -951,6 +960,7 @@
         e.preventDefault();
         const next = Math.min(2, Number((video.playbackRate + 0.25).toFixed(2)));
         video.playbackRate = next;
+        saveSpeedState(next);
         showHud(data, `⚡ ${next}x`);
         break;
       }
@@ -959,6 +969,7 @@
         e.preventDefault();
         const prev = Math.max(0.25, Number((video.playbackRate - 0.25).toFixed(2)));
         video.playbackRate = prev;
+        saveSpeedState(prev);
         showHud(data, `⚡ ${prev}x`);
         break;
       }
